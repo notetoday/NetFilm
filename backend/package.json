@@ -1,0 +1,16 @@
+{
+  "name": "netfilm-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NetFilm catalog backend: TMDB proxy with mock fallback and authorized-playback configuration",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "check": "node --check src/server.js && node --check src/config.js && node --check src/errors.js && node --check src/mock.js && node --check src/tmdb.js && node --check src/playback.js && node --check src/providerCatalog.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {}
+}
