@@ -1,5 +1,5 @@
 /* NetFilm 前端
- * 数据层见 data.js（mock 与真实接口同构）；播放只消费后端 /api/playback 的已授权 sources。
+ * 数据层见 data.js（mock 与真实接口同构）；播放只消费后端 /api/playback 的可用 sources。
  * 路由：#/ 首页 | #/movies #/shows #/anime #/discover 筛选 | #/search 搜索
  *       #/movie/{id} #/tv/{id} 详情 | #/collection/{id} 合集 | #/mylist 我的清单 */
 (function () {
@@ -14,7 +14,7 @@
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
   function escAttr(s) { return esc(s).replace(/"/g, "&quot;"); }
-  function authorizedIframeUrl(value) {
+  function safeIframeUrl(value) {
     if (typeof value !== "string" || !value.trim()) return "";
     try {
       var u = new URL(value.trim());
@@ -119,10 +119,10 @@
       collectionLbl:"合集",moreIn:"更多：{name}",watchSaga:"按顺序观看本系列",collectionFallback:"合集",
       savedOne:"部已收藏影片",savedOther:"部已收藏影片",nothingSavedT:"暂无收藏",nothingSaved:"还没有收藏 — 点击任意影片的 + 即可保存在这里。",browseMovies:"浏览电影",removeFromList:"将《{t}》从我的清单移除",
       loading:"加载中",gettingReady:"正在准备视频",gettingReadySub:"通常需要几秒钟。",playerLbl:"播放器：{t}",backDetails:"返回详情",servers:"线路",
-      loadFailedT:"视频加载失败",loadFailed:"授权线路加载失败，请重试或切换其他线路。",loadFailedReq:"播放请求失败（加载失败），请重试。这与没有授权播放源不同。",
-      noSourceT:"无授权播放源",noSource:"该影片暂无后端授权的播放源，请稍后再试或浏览相似影片。",serverNA:"此线路不可用",serverNAPick:"请在上方选择其他线路。",
+      loadFailedT:"视频加载失败",loadFailed:"播放线路加载失败，请重试或切换其他线路。",loadFailedReq:"播放请求失败（加载失败），请重试。这与没有可用播放源不同。",
+      noSourceT:"无可用播放源",noSource:"该影片暂无后端提供的播放源，请稍后再试或浏览相似影片。",serverNA:"此线路不可用",serverNAPick:"请在上方选择其他线路。",
       browseSimilar:"浏览相似影片",playerTitle:"播放器",serverN:"线路 {n}",unavailable:"不可用",continueBadge:"继续观看",
-      footerNote:"本演示站的部分目录信息可能为模拟数据。仅当后端提供明确授权的播放源时才可播放；本站不托管任何视频文件。",footerRights:"如有版权问题，请联系站点运营者。",footerAria:"页脚",
+      footerNote:"本演示站的部分目录信息可能为模拟数据。仅当后端提供可用的播放源时才可播放；本站不托管任何视频文件。",footerRights:"如有版权问题，请联系站点运营者。",footerAria:"页脚",
       statusReleased:"已上映",statusReturning:"连载中",statusCanceled:"已完结",statusEnded:"已完结",statusPlanned:"筹备中",statusInProduction:"制作中",statusPilot:"试播集",status_postponed:"已延期"
     },
     "en-US": {
@@ -161,10 +161,10 @@
       collectionLbl:"Collection",moreIn:"More in {name}",watchSaga:"Watch the saga in order",collectionFallback:"Collection",
       savedOne:" saved title",savedOther:" saved titles",nothingSavedT:"Nothing saved yet",nothingSaved:"Nothing saved yet — tap + on any title to keep it here.",browseMovies:"Browse movies",removeFromList:"Remove {t} from My List",
       loading:"Loading",gettingReady:"Getting your video ready",gettingReadySub:"This usually takes a few seconds.",playerLbl:"Player: {t}",backDetails:"Back to details",servers:"Servers",
-      loadFailedT:"Couldn't load this video",loadFailed:"The authorized source failed to load. Please retry or pick another server.",loadFailedReq:"The playback request failed. Please retry — this is different from having no authorized source.",
-      noSourceT:"No authorized source available",noSource:"This title has no authorized playback source from the backend right now. Try again later or browse similar titles.",serverNA:"This server is unavailable",serverNAPick:"Pick a different server above.",
+      loadFailedT:"Couldn't load this video",loadFailed:"The playback source failed to load. Please retry or pick another server.",loadFailedReq:"The playback request failed. Please retry — this is different from having no available source.",
+      noSourceT:"No playback source available",noSource:"This title has no playback source from the backend right now. Try again later or browse similar titles.",serverNA:"This server is unavailable",serverNAPick:"Pick a different server above.",
       browseSimilar:"Browse similar",playerTitle:"Player",serverN:"Server {n}",unavailable:"unavailable",continueBadge:"Continue",
-      footerNote:"Catalog information on this demo may include mock data. Playback is available only for sources explicitly authorized by the backend; this site does not host video files.",footerRights:"For rights inquiries, please contact the site operator.",footerAria:"Footer",
+      footerNote:"Catalog information on this demo may include mock data. Playback is available only for sources provided by the backend; this site does not host video files.",footerRights:"For rights inquiries, please contact the site operator.",footerAria:"Footer",
       statusReleased:"Released",statusReturning:"Returning Series",statusCanceled:"Canceled",statusEnded:"Ended",statusPlanned:"Planned",statusInProduction:"In Production",statusPilot:"Pilot",status_postponed:"Postponed"
     }
   };
@@ -1441,7 +1441,7 @@
     }
   }
 
-  /* ---------------- PlayerShell（只消费已授权 sources） ---------------- */
+  /* ---------------- PlayerShell（只消费可用 sources） ---------------- */
   var playerCtx = null;
   function playerStateHTML(icon, title, text, buttonsHTML, spinner) {
     return (spinner ? '<div class="spinner" role="status" aria-label="' + escAttr(t("loading")) + '"></div>' : '<div class="ps-icon">' + icon + "</div>") +
@@ -1480,9 +1480,9 @@
     Api.getPlayback(params).then(function (data) {
       if (playerCtx !== ctx) return;
       var sources = Array.isArray(data && data.sources) ? data.sources.filter(function (s) {
-        return s && !!authorizedIframeUrl(s.url);
+        return s && !!safeIframeUrl(s.url);
       }).map(function (s) {
-        return { type: s.type || "iframe", url: authorizedIframeUrl(s.url), label: s.label || s.provider_name || s.name || s.provider_id || s.id || t("servers") };
+        return { type: s.type || "iframe", url: safeIframeUrl(s.url), label: s.label || s.provider_name || s.name || s.provider_id || s.id || t("servers") };
       }) : [];
       if (!data || data.playable !== true || !sources.length) {
         ctx.sources = [];

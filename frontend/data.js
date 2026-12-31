@@ -29,7 +29,7 @@
  * 防御性归一化：hero 可为对象/数组/null，collections 可为 name/title，similar 可为数组/{results}，
  * collection 可为 parts/items，图片字段可为空或 TMDB 相对路径（/abc.jpg）。归一化后统一供页面消费。
  * TMDB 相对图片路径由数据层拼 image.tmdb.org 公开图片地址（不带任何 Key）；mock 使用本地演示图片。
- * 播放只消费后端 /api/playback 返回的已授权 sources；无授权时 playable=false，前端显示不可播状态。
+ * 播放只消费后端 /api/playback 返回的可用 sources；无可用源时 playable=false，前端显示不可播状态。
  */
 (function () {
   "use strict";
@@ -385,7 +385,7 @@
       }, 300);
     },
     getPlayback: function () {
-      return delay({ playable: false, reason: "not_authorized", sources: [] }, 350);
+      return delay({ playable: false, reason: "no_sources", sources: [] }, 350);
     },
     getHealth: function () {
       return delay({ status: "ok", tmdb_configured: false, playback_configured: false });
@@ -692,7 +692,7 @@
       if (tp !== "iframe" && tp !== "hls" && tp !== "mp4") tp = "iframe";
       return { id: s.id || s.provider_id || null, provider_id: s.provider_id || s.id || null, provider_name: s.provider_name || s.label || s.name || null, label: s.label || s.provider_name || s.name || s.provider_id || s.id || null, type: tp, url: u };
     }).filter(Boolean);
-    return { playable: data.playable === true && sources.length > 0, _rawPlayable: data.playable === true, reason: data.reason || (data.playable === true ? "ok" : "not_authorized"), sources: sources };
+    return { playable: data.playable === true && sources.length > 0, _rawPlayable: data.playable === true, reason: data.reason || (data.playable === true ? "ok" : "no_sources"), sources: sources };
   }
   var ApiRaw = CFG.useMock ? MockApi : RealApi;
   var Api = {

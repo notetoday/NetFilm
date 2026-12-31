@@ -1,6 +1,6 @@
 # NetFilm
 
-电影与剧集浏览站点：原生 HTML/CSS/JS 前端 + Node.js 标准库后端（TMDB 服务端代理，无凭据时 mock 兜底，播放仅来自后端明确授权的供应商配置）。
+电影与剧集浏览站点：原生 HTML/CSS/JS 前端 + Node.js 标准库后端（TMDB 服务端代理，无凭据时 mock 兜底，播放仅来自后端配置的供应商）。
 
 ## 目录结构
 
@@ -37,4 +37,4 @@ python3 scripts/proxy.py 5199
 ## 说明
 
 - `.env`、`node_modules/`、日志等已由 `.gitignore` 排除，仓库中仅保留 `.env.example` 模板。
-- 播放源只消费后端 `/api/playback` 返回的已授权 `sources`；无授权时显示不可播状态，本站不托管视频文件。
+- 播放源只消费后端 `/api/playback` 返回的可用 `sources`；无可用源时显示不可播状态，本站不托管视频文件。

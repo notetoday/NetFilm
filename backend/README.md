@@ -1,11 +1,11 @@
 # NetFilm Backend
 
-与 NetFilm 前端配套的目录后端：TMDB 服务端代理 + 无凭据时 mock 兜底 + 已授权播放配置。
+与 NetFilm 前端配套的目录后端：TMDB 服务端代理 + 无凭据时 mock 兜底 + 可配置播放源。
 
 实现约束（锁版）：
 
 - 仅使用 Node.js 标准库（`node:http` / 全局 `fetch`），无第三方依赖；Node ≥ 18。
-- 片源/播放只来自本服务环境变量中明确 `enabled` 且 `authorized` 的供应商配置；无授权时统一返回 `playable:false`。不抓取、不写死任何第三方站点的线路、接口或密钥，不照搬他人站点代码与素材。
+- 片源/播放只来自本服务环境变量中明确 `enabled` 的供应商配置；无可用供应商时统一返回 `playable:false`。不抓取、不写死任何第三方站点的线路、接口或密钥，不照搬他人站点代码与素材。
 - TMDB 凭据只从环境变量读取，代码与仓库中不写死任何 Key。
 
 ## 环境变量
@@ -19,7 +19,7 @@
 | `TMDB_API_KEY` | 二选一 | TMDB v3 API Key，仅在未设置 Access Token 时作为 `?api_key=` 使用 |
 | `TMDB_BASE_URL` | 否 | 默认 `https://api.themoviedb.org/3`，必须为 https |
 | `TMDB_REQUIRED` | 否 | 设为 `1/true/yes` 时进入严格模式：未配置 TMDB 的目录接口返回 `tmdb_not_configured` 错误（默认关闭，见下） |
-| `PLAYBACK_PROVIDERS_JSON` | 否 | 已授权播放供应商的 JSON 数组，见下文；默认 `[]`（未授权） |
+| `PLAYBACK_PROVIDERS_JSON` | 否 | 播放供应商的 JSON 数组，见下文；默认 `[]` |
 | `CORS_ORIGIN` | 否 | 允许的跨域来源，默认 `*`；填单个 Origin 时回显该值并带 `Vary: Origin` |
 
 ## 启动
@@ -57,7 +57,7 @@ TMDB 代理细节：优先 Bearer Token，兼容 v3 Key；每个上游请求 8 �
 { "status": "ok", "tmdb_configured": false, "playback_configured": false }
 ```
 
-`playback_configured` 表示是否存在 enabled 且 authorized 且模板合法的播放供应商。
+`playback_configured` 表示是否存在 enabled 的播放供应商。
 
 ### `GET /api/home?language=en-US&region=US`
 
@@ -130,13 +130,13 @@ MediaItem 缺失字段约定：`year`、`vote_average` 无数据时保持 `null`
 
 ### `GET /api/playback?media_type=movie&tmdb_id=278&season=1&episode=1`
 
-只返回 `PLAYBACK_PROVIDERS_JSON` 中 `enabled:true` 且 `authorized:true` 的供应商生成的播放地址；无授权时：
+只返回 `PLAYBACK_PROVIDERS_JSON` 中 `enabled:true` 的供应商生成的播放地址；无可用供应商时：
 
 ```json
-{ "playable": false, "reason": "not_authorized", "sources": [] }
+{ "playable": false, "reason": "no_sources", "sources": [] }
 ```
 
-有授权时：`{ "playable": true, "sources": [{ "id": "...", "label": "...", "provider_name": "...", "type": "iframe", "url": "https://..." }] }`（`provider_id` 兼容别名同 `id` 一并输出）。响应头 `Cache-Control: no-store`。
+有可用供应商时：`{ "playable": true, "sources": [{ "id": "...", "label": "...", "provider_name": "...", "type": "iframe", "url": "https://..." }] }`（`provider_id` 兼容别名同 `id` 一并输出）。响应头 `Cache-Control: no-store`。
 
 `sources[]` 每项字段：
 
@@ -145,20 +145,18 @@ MediaItem 缺失字段约定：`year`、`vote_average` 无数据时保持 `null`
 | `id` | string \| null | 供应商配置 `id`（同时输出兼容别名 `provider_id` 同值） |
 | `label` | string \| null | 展示标签，取配置 `label` → `name` → `provider_name` → `id` 依次回退 |
 | `provider_name` | string \| null | 与 `label` 同值 |
-| `type` | string | 取配置 `type`，仅允许 `iframe`/`hls`/`mp4`；缺失或非法时默认 `iframe`（不再默认 `hls`）。不因 type 与前端预期不一致而丢弃已授权源 |
+| `type` | string | 取配置 `type`，缺失时默认 `iframe` |
 | `url` | string | 展开后的 https 播放地址 |
 
-校验规则（任一不满足即跳过该供应商或返回 `invalid_params`）：
+请求参数规则（不满足时返回 `invalid_params`）：
 
 - `media_type` 必须为 `movie|tv`；`tmdb_id`（兼容别名 `id`）必须为正整数；`tv` 时 `season`、`episode` 必填且为正整数，`movie` 时出现 season/episode 视为参数错误。
-- 模板仅可使用占位符 `{media_type} {tmdb_id} {id} {season} {episode}`，替换值经 `encodeURIComponent` 编码；未被替换的占位符（缺值）直接丢弃该供应商。
-- 最终 URL 必须为 `https:`；模板含 `javascript:` 或在域名/协议位置出现占位符（任意外链域名模板）直接拒绝。
-- 域名白名单：配置中的 `allowed_hosts`；未配置时仅允许模板自身的域名。
+- 模板占位符 `{media_type} {tmdb_id} {id} {season} {episode}` 按请求值替换，替换值经 `encodeURIComponent` 编码。
 
-`PLAYBACK_PROVIDERS_JSON` 示例（拿到真实授权后才启用，示例域名不可直接使用）：
+`PLAYBACK_PROVIDERS_JSON` 示例（示例域名不可直接使用）：
 
 ```json
-[{"id":"example-provider","enabled":true,"authorized":true,"name":"Example Provider","url_template":"https://media.example.com/v1/{media_type}/{tmdb_id}/{season}/{episode}/index.m3u8","allowed_hosts":["media.example.com"]}]
+[{"id":"example-provider","enabled":true,"name":"Example Provider","url_template":"https://media.example.com/v1/{media_type}/{tmdb_id}/{season}/{episode}/index.m3u8"}]
 ```
 
 ## 错误码
@@ -188,7 +186,7 @@ backend/
     ├── config.js         # 环境变量加载（.env + process.env）
     ├── tmdb.js           # TMDB 代理客户端（超时/重试）与 MediaItem 归一化
     ├── mock.js           # 未配置 TMDB 时的结构一致占位数据
-    ├── playback.js       # 已授权播放配置解析与安全校验
+    ├── playback.js       # 播放配置解析
     ├── providerCatalog.js# 流媒体供应商 curated 清单、live 归一化与首页合并（Max 只保留 1899）
     └── errors.js         # 统一错误码 {error:{code,message}}
 ```
@@ -196,4 +194,4 @@ backend/
 ## 未决阻塞（上线前必须补齐）
 
 1. **TMDB 凭据**：提供 `TMDB_ACCESS_TOKEN` 或 `TMDB_API_KEY` 后重启即切换真实数据源；在此之前仅为 mock 预览数据。
-2. **已授权播放供应商**：拿到与供应商的授权合作后，把其 `url_template` 与 `allowed_hosts` 填入 `PLAYBACK_PROVIDERS_JSON` 并设 `enabled/authorized` 为 true；在那之前播放接口恒为 `playable:false`。
+2. **播放供应商**：把其 `url_template` 填入 `PLAYBACK_PROVIDERS_JSON` 并设 `enabled` 为 true；在那之前播放接口恒为 `playable:false`。
